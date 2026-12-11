@@ -1,0 +1,12 @@
+{
+  "name": "regalo-de-medianoche",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "start": "node server.cjs",
+    "dev": "node server.cjs --dev",
+    "credential": "node credential.cjs",
+    "test": "node --test server.test.cjs"
+  }
+}

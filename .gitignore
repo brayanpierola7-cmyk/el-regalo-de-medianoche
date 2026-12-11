@@ -1,0 +1,6 @@
+/private/
+*.zip
+.env
+.env.*
+secret-letter.json
+launch-credential*.json
