@@ -1,5 +1,8 @@
 ﻿// Cambia a false para activar el desbloqueo navideño.
 const DEV_MODE = false;
+// GitHub Pages: el texto solo existe en el sitio cuando se publica manualmente.
+const STATIC_UNLOCK_AT = Date.parse('2026-12-25T00:00:00-04:00');
+const STATIC_LETTER_FILE = './secret-letter.json';
 const RECIPIENT_NAME = 'Diana';
 const CONSTELLATION_ENABLED = true;
 const CONSTELLATION_TEXT = 'DIANA';
@@ -90,12 +93,6 @@ let statusPending = false;
 let letterPending = false;
 let secretVisit = 0;
 let postscriptObserver;
-const secretCredential = (() => {
-  const match = /^#clave=([A-Za-z0-9_-]{43})$/.exec(location.hash);
-  if (!match || DEV_MODE) return undefined;
-  history.replaceState(history.state, '', location.pathname + location.search);
-  return match[1];
-})();
 byId('secret-initial').textContent = byId('wax-initial').textContent;
 
 function stopSecretClock() {
@@ -111,10 +108,10 @@ function showSecretState(state, celebrate = false) {
   secretLock.toggleAttribute('hidden', state === 'unlocked');
   timer.hidden = state !== 'locked' && !celebrate;
   secretStatus.textContent = {
-    loading: 'Consultando la hora de medianoche…',
+    loading: 'Preparando el segundo sobre…',
     locked: DEV_MODE ? 'Simulación detenida · 25 de diciembre de 2026 · Bolivia' : '25 de diciembre de 2026 · 00:00 · hora de Bolivia',
     unlocked: 'Ha llegado el momento',
-    unavailable: 'No pudimos confirmar la hora. Volveremos a intentarlo.'
+    unavailable: 'El segundo sobre estará disponible cuando se publique la carta.'
   }[state];
 
   if (celebrate) {
@@ -150,15 +147,23 @@ async function refreshSecretClock() {
   statusPending = true;
   const visit = secretVisit;
   try {
-    const { unlocked, remainingMs } = await requestSecretJSON('/api/secret/status');
-    if (secretScene.hidden || visit !== secretVisit) return;
-    if (typeof unlocked !== 'boolean' || !Number.isFinite(remainingMs)) throw new Error('status');
-    if (unlocked) {
-      const celebrate = secretState === 'locked';
+    const remainingMs = Math.max(0, STATIC_UNLOCK_AT - Date.now());
+    if (remainingMs === 0) {
+      // La cuenta regresiva es visual; la protección previa depende de no publicar el archivo.
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 6500);
+      let response;
+      try {
+        response = await fetch(STATIC_LETTER_FILE, { method: 'HEAD', cache: 'no-store', referrerPolicy: 'no-referrer', signal: controller.signal });
+      } finally { clearTimeout(timeout); }
+      if (secretScene.hidden || visit !== secretVisit) return;
+      if (!response.ok) throw new Error(String(response.status));
+      const celebrate = secretState === 'locked' || secretState === 'unavailable';
       drawSecretClock(0);
       showSecretState('unlocked', celebrate);
       stopSecretClock();
     } else {
+      if (secretScene.hidden || visit !== secretVisit) return;
       secretDeadline = performance.now() + remainingMs;
       nextSecretCheck = performance.now() + 30000;
       showSecretState('locked');
@@ -166,7 +171,7 @@ async function refreshSecretClock() {
     }
   } catch {
     if (!secretScene.hidden && visit === secretVisit) {
-      nextSecretCheck = performance.now() + 5000;
+      nextSecretCheck = performance.now() + 10000;
       showSecretState('unavailable');
     }
   } finally {
@@ -234,9 +239,8 @@ secretEnvelope.addEventListener('click', async () => {
   secretEnvelope.disabled = true;
   const visit = secretVisit;
   try {
-    const route = DEV_MODE ? '/api/dev/secret/letter' : '/api/secret/letter';
-    const headers = !DEV_MODE && secretCredential ? { Authorization: `Bearer ${secretCredential}` } : {};
-    const result = await requestSecretJSON(route, headers);
+    if (Date.now() < STATIC_UNLOCK_AT) throw new Error('403');
+    const result = await requestSecretJSON(STATIC_LETTER_FILE);
     if (visit !== secretVisit || secretScene.hidden) return;
     if (typeof result.title !== 'string' || !Array.isArray(result.paragraphs)
         || !result.paragraphs.every(paragraph => typeof paragraph === 'string')) throw new Error('letter');
@@ -271,8 +275,6 @@ secretEnvelope.addEventListener('click', async () => {
     if (!DEV_MODE && err.message === '403') {
       letterPending = false;
       enterSecret();
-    } else if (!DEV_MODE && err.message === '401') {
-      secretStatus.textContent = 'Este sobre se abre con el enlace privado.';
     } else if (!DEV_MODE) {
       showSecretState('unavailable');
       nextSecretCheck = performance.now() + 5000;
