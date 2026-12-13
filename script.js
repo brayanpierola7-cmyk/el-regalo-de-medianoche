@@ -87,7 +87,6 @@ const secretStatus = byId('secret-status');
 const secretLock = byId('secret-lock');
 const secretSkipWriting = byId('secret-skip-writing');
 let secretState = 'loading';
-let secretDeadline = 0;
 let nextSecretCheck = 0;
 let statusPending = false;
 let letterPending = false;
@@ -164,7 +163,6 @@ async function refreshSecretClock() {
       stopSecretClock();
     } else {
       if (secretScene.hidden || visit !== secretVisit) return;
-      secretDeadline = performance.now() + remainingMs;
       nextSecretCheck = performance.now() + 30000;
       showSecretState('locked');
       drawSecretClock(remainingMs);
@@ -182,8 +180,9 @@ async function refreshSecretClock() {
 function tickSecretClock() {
   if (secretScene.hidden || document.hidden) return;
   const now = performance.now();
-  if (secretState === 'locked') drawSecretClock(secretDeadline - now);
-  if (secretState !== 'unlocked' && (now >= nextSecretCheck || (secretState === 'locked' && now >= secretDeadline))) {
+  const remainingMs = Math.max(0, STATIC_UNLOCK_AT - Date.now());
+  if (secretState === 'locked') drawSecretClock(remainingMs);
+  if (secretState !== 'unlocked' && (now >= nextSecretCheck || (secretState === 'locked' && remainingMs === 0))) {
     refreshSecretClock();
   }
 }
