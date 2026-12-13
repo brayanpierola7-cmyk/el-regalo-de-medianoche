@@ -1,0 +1,73 @@
+name: GitHub Pages · Medianoche
+
+on:
+  workflow_dispatch:
+    inputs:
+      ensayo:
+        description: Comprobar el sitio sin carta y sin desplegar
+        type: boolean
+        default: true
+  schedule:
+    # 00:00, 00:07, 00:17 y 00:37 del 25 de diciembre en Bolivia.
+    - cron: '0,7,17,37 4 25 12 *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-midnight
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obtener el workflow y el compilador
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Obtener la rama del sitio
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: site-source
+          persist-credentials: false
+      - name: Verificar la hora del runner
+        id: clock
+        if: github.event_name != 'workflow_dispatch' || !inputs.ensayo
+        run: node scripts/build-pages.cjs --clock >> "$GITHUB_OUTPUT"
+      - name: Ensayar sin carta ni despliegue
+        if: github.event_name == 'workflow_dispatch' && inputs.ensayo
+        run: |
+          node scripts/build-pages.cjs site-source site-output --preview
+          test -f site-output/index.html
+          test ! -e site-output/secret-letter.json
+      - name: Preparar solo los archivos públicos
+        if: steps.clock.outputs.ready == 'false'
+        run: node scripts/build-pages.cjs site-source site-output
+      - name: Preparar publicación a partir de medianoche
+        if: steps.clock.outputs.ready == 'true'
+        env:
+          MIDNIGHT_LETTER_JSON: ${{ secrets.MIDNIGHT_LETTER_JSON }}
+        run: node scripts/build-pages.cjs site-source site-output
+      - name: Subir el sitio a Pages
+        if: github.event_name != 'workflow_dispatch' || !inputs.ensayo
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site-output
+          retention-days: 1
+
+  deploy:
+    needs: build
+    if: github.event_name != 'workflow_dispatch' || !inputs.ensayo
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publicar en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
