@@ -130,7 +130,9 @@ async function requestSecretJSON(route, headers) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 6500);
   try {
-    const response = await fetch(route, {
+    const url = new URL(route, document.baseURI);
+    url.searchParams.set('v', String(Date.now()));
+    const response = await fetch(url, {
       cache: 'no-store', referrerPolicy: 'no-referrer', headers, signal: controller.signal
     });
     if (!response.ok) throw new Error(String(response.status));
@@ -138,6 +140,12 @@ async function requestSecretJSON(route, headers) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+function isSecretLetter(value) {
+  return value?.title === 'Entre tú y yo' && Array.isArray(value.paragraphs)
+    && value.paragraphs.length > 0
+    && value.paragraphs.every(paragraph => typeof paragraph === 'string' && paragraph.trim());
 }
 
 async function refreshSecretClock() {
@@ -148,15 +156,10 @@ async function refreshSecretClock() {
   try {
     const remainingMs = Math.max(0, STATIC_UNLOCK_AT - Date.now());
     if (remainingMs === 0) {
-      // La cuenta regresiva es visual; la protección previa depende de no publicar el archivo.
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 6500);
-      let response;
-      try {
-        response = await fetch(STATIC_LETTER_FILE, { method: 'HEAD', cache: 'no-store', referrerPolicy: 'no-referrer', signal: controller.signal });
-      } finally { clearTimeout(timeout); }
+      // El sitio estático solo puede abrir el sobre cuando Pages entrega la carta.
+      const published = await requestSecretJSON(STATIC_LETTER_FILE);
       if (secretScene.hidden || visit !== secretVisit) return;
-      if (!response.ok) throw new Error(String(response.status));
+      if (!isSecretLetter(published) || Date.now() < STATIC_UNLOCK_AT) throw new Error('letter');
       const celebrate = secretState === 'locked' || secretState === 'unavailable';
       drawSecretClock(0);
       showSecretState('unlocked', celebrate);
@@ -241,8 +244,7 @@ secretEnvelope.addEventListener('click', async () => {
     if (Date.now() < STATIC_UNLOCK_AT) throw new Error('403');
     const result = await requestSecretJSON(STATIC_LETTER_FILE);
     if (visit !== secretVisit || secretScene.hidden) return;
-    if (typeof result.title !== 'string' || !Array.isArray(result.paragraphs)
-        || !result.paragraphs.every(paragraph => typeof paragraph === 'string')) throw new Error('letter');
+    if (!isSecretLetter(result)) throw new Error('letter');
     const display = () => {
       byId('secret-reading-title').textContent = result.title;
       byId('secret-body').replaceChildren(...result.paragraphs.map((text, index) => {
